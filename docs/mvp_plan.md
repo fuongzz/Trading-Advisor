@@ -636,6 +636,10 @@ Exit criteria:
 validator và CLI ingest. Bước kế tiếp của phase này là persistence, retry policy
 và point-in-time universe version.
 
+**Policy update 2026-06-22:** user product feed chỉ nhận live Core MVP9 và
+primary Flow V2. Classic, Hostile và Flow comparison variants vẫn được giữ cho
+research/replay nhưng không được dùng để lấp danh sách khuyến nghị.
+
 Tasks:
 
 - Data snapshot service cho VN100.

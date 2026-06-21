@@ -17,3 +17,12 @@ def test_graph_rejects_stale_market_data() -> None:
     assert result["status"] == "rejected"
     assert result["recommendations"] == []
     assert "DATA_STALE" in result["rejected"]
+
+
+def test_graph_publishes_valid_empty_live_mvp_day() -> None:
+    state = demo_state()
+    state["signals"] = []
+    result = build_recommendation_graph().invoke(state)
+    assert result["status"] == "published"
+    assert result["recommendations"] == []
+    assert result["rejected"] == []

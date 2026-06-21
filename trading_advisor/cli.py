@@ -62,6 +62,7 @@ def main() -> None:
             "source_manifest": batch.manifest,
             "market": batch.market.model_dump(mode="json"),
             "signals": [item.model_dump(mode="json") for item in batch.signals],
+            "backtest_orders": list(batch.backtest_orders),
             "recommendations": [
                 item.model_dump(mode="json") for item in graph_result.get("recommendations", [])
             ],

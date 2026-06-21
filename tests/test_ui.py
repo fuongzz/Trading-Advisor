@@ -16,6 +16,7 @@ def test_local_dashboard_renders_verified_snapshot(monkeypatch) -> None:
 
     assert not app.exception
     assert app.title[0].value == "Cơ hội rõ ràng. Rủi ro nhìn thấy trước."
+    assert "Lệnh backtest gần đây" in [tab.label for tab in app.tabs]
     metrics = {metric.label: metric.value for metric in app.metric[:4]}
     data = load_dashboard(str(export_root))
     actionable = sum(item["lane"] == "actionable" for item in data["recommendations"])

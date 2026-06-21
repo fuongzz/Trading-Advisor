@@ -12,7 +12,9 @@ from typing import Any
 from trading_advisor.domain import MarketContext, StrategySignal
 
 
-SUPPORTED_CONTRACTS = {"1.0.0"}
+SUPPORTED_CONTRACTS = {"1.2.0"}
+REQUIRED_PRODUCT_SCOPE = "live_mvp_only"
+ALLOWED_PRODUCT_FAMILIES = {"core", "flow"}
 
 
 class ProductExportValidationError(RuntimeError):
@@ -26,6 +28,7 @@ class ProductExportBatch:
     market: MarketContext
     signals: tuple[StrategySignal, ...]
     current_prices: dict[str, float]
+    backtest_orders: tuple[dict[str, Any], ...]
 
     @property
     def run_id(self) -> str:
@@ -48,6 +51,11 @@ def load_product_export(path: str | Path) -> ProductExportBatch:
         )
     if manifest.get("status") != "COMPLETE":
         raise ProductExportValidationError("Export status is not COMPLETE")
+    if manifest.get("product_scope") != REQUIRED_PRODUCT_SCOPE:
+        raise ProductExportValidationError(
+            f"Unsupported product_scope={manifest.get('product_scope')!r}; "
+            "the user feed accepts live MVP signals only"
+        )
     if Path(str(manifest.get("run_id", ""))).name != manifest.get("run_id"):
         raise ProductExportValidationError("Invalid run_id")
 
@@ -70,9 +78,21 @@ def load_product_export(path: str | Path) -> ProductExportBatch:
     market = MarketContext.model_validate(_read_json(export_dir / "market_context.json"))
     raw_signals = _read_json(export_dir / "strategy_signals.json")
     raw_prices = _read_json(export_dir / "current_prices.json")
-    if not isinstance(raw_signals, list) or not isinstance(raw_prices, dict):
+    raw_backtest_orders = _read_json(export_dir / "backtest_orders.json")
+    if (
+        not isinstance(raw_signals, list)
+        or not isinstance(raw_prices, dict)
+        or not isinstance(raw_backtest_orders, list)
+    ):
         raise ProductExportValidationError("Invalid signal or price payload shape")
     signals = tuple(StrategySignal.model_validate(item) for item in raw_signals)
+    unsupported_families = sorted(
+        {signal.family.value for signal in signals} - ALLOWED_PRODUCT_FAMILIES
+    )
+    if unsupported_families:
+        raise ProductExportValidationError(
+            f"Research families are not allowed in the user feed: {unsupported_families}"
+        )
     prices = {str(k).upper(): float(v) for k, v in raw_prices.items()}
 
     market_date = str(manifest.get("market_date"))
@@ -90,7 +110,23 @@ def load_product_export(path: str | Path) -> ProductExportBatch:
     if missing_prices:
         raise ProductExportValidationError(f"Missing current prices: {missing_prices}")
 
-    return ProductExportBatch(export_dir, manifest, market, signals, prices)
+    backtest_orders: list[dict[str, Any]] = []
+    for item in raw_backtest_orders:
+        if not isinstance(item, dict):
+            raise ProductExportValidationError("Invalid backtest order payload")
+        if item.get("source_kind") != "backtest" or item.get("display_only") is not True:
+            raise ProductExportValidationError("Backtest history must be display-only")
+        if item.get("sleeve_id") not in {"core_mvp9_rank2", "flow_v2"}:
+            raise ProductExportValidationError(
+                f"Unsupported historical sleeve: {item.get('sleeve_id')!r}"
+            )
+        if item.get("side") not in {"BUY", "SELL"}:
+            raise ProductExportValidationError(f"Invalid historical side: {item.get('side')!r}")
+        backtest_orders.append(item)
+
+    return ProductExportBatch(
+        export_dir, manifest, market, signals, prices, tuple(backtest_orders)
+    )
 
 
 def resolve_export_dir(path: str | Path) -> Path:

@@ -43,6 +43,13 @@ CLI chỉ chạy LangGraph sau khi kiểm tra contract version, trạng thái `C
 checksum, market date và price coverage. Output nằm trong
 `reports/ingested/<market-date>/<run-id>/`.
 
+User feed chỉ chấp nhận `product_scope=live_mvp_only`: Core MVP9 rank-2 và
+primary Flow V2 live. Classic, Hostile, baseline/tiered comparison sleeves bị
+loại khỏi product feed; ngày không có live MVP signal sẽ hiển thị danh sách rỗng.
+
+UI có tab lịch sử 92 ngày từ backtest Core/Flow đã kiểm chứng. Các lệnh này mang
+nhãn display-only, không tham gia recommendation hiện tại và không phải lệnh broker.
+
 Đường replay/parity dành cho nghiên cứu:
 
 ```powershell

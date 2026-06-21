@@ -48,13 +48,14 @@ def main() -> None:
     with st.sidebar:
         st.markdown("## Trading Advisor")
         st.caption("MVP • VN100 • Local demo")
+        st.caption("Nguồn tín hiệu: Live MVP only")
         export_root = st.text_input("Nguồn snapshot", str(DEFAULT_EXPORT_ROOT))
         if st.button("Làm mới dữ liệu", width="stretch", type="primary"):
             load_dashboard.clear()
             st.rerun()
         st.divider()
         st.markdown("**Trạng thái dữ liệu**")
-        st.caption("Tín hiệu: sau đóng cửa (EOD)")
+        st.caption("Tín hiệu: Core MVP9 + Flow V2 EOD")
         st.caption("Giá: snapshot close T")
         st.caption("API realtime: chưa bật")
         st.info(
@@ -83,11 +84,13 @@ def main() -> None:
     cols[2].metric("Tín hiệu chiến lược", manifest.get("signal_count", 0))
     cols[3].metric("Ngày dữ liệu", manifest.get("market_date", "—"))
 
-    opportunities, detail, system = st.tabs(
-        ["Cơ hội hôm nay", "Chi tiết cổ phiếu", "Dữ liệu & kiểm toán"]
+    opportunities, history, detail, system = st.tabs(
+        ["Cơ hội hôm nay", "Lệnh backtest gần đây", "Chi tiết cổ phiếu", "Dữ liệu & kiểm toán"]
     )
     with opportunities:
         _opportunity_view(recommendations)
+    with history:
+        _history_view(data["backtest_orders"], manifest)
     with detail:
         _detail_view(recommendations, market)
     with system:
@@ -110,6 +113,7 @@ def load_dashboard(export_root: str) -> dict[str, Any]:
         "manifest": batch.manifest,
         "market": batch.market.model_dump(mode="json"),
         "signals": [item.model_dump(mode="json") for item in batch.signals],
+        "backtest_orders": list(batch.backtest_orders),
         "recommendations": [
             item.model_dump(mode="json") for item in result.get("recommendations", [])
         ],
@@ -139,8 +143,8 @@ def _hero(market: dict[str, Any], manifest: dict[str, Any]) -> None:
 def _market_alert(market: dict[str, Any]) -> None:
     if market["regime"] == "hostile":
         st.warning(
-            "Thị trường đang ở chế độ rủi ro cao. Danh sách hôm nay chỉ là research/shadow; "
-            "không có khuyến nghị actionable.",
+            "Thị trường đang ở chế độ rủi ro cao. Live Core/Flow không có khuyến nghị "
+            "actionable; research signals không được đưa vào user feed.",
             icon="⚠️",
         )
     elif market["regime"] in {"weak_neutral", "unknown"}:
@@ -171,7 +175,14 @@ def _opportunity_view(recommendations: list[dict[str, Any]]) -> None:
         filtered.append(item)
 
     if not filtered:
-        st.info("Không có mã phù hợp với bộ lọc hiện tại.")
+        if not recommendations:
+            st.info(
+                "Hôm nay không có tín hiệu từ Core MVP9 hoặc Flow V2 live. "
+                "Hệ thống không dùng Classic/Hostile research để lấp danh sách.",
+                icon="✅",
+            )
+        else:
+            st.info("Không có mã phù hợp với bộ lọc hiện tại.")
         return
     for item in filtered:
         _recommendation_card(item)
@@ -231,6 +242,69 @@ def _detail_view(recommendations: list[dict[str, Any]], market: dict[str, Any]) 
         st.code("\n".join(item.get("audit_trace", [])))
 
 
+def _history_view(orders: list[dict[str, Any]], manifest: dict[str, Any]) -> None:
+    st.subheader("Lệnh mô phỏng gần 3 tháng")
+    st.warning(
+        "Đây là lệnh từ backtest đã kiểm chứng để xem hành vi gần đây, không phải lệnh broker "
+        "và không phải khuyến nghị hiện tại.",
+        icon="🧪",
+    )
+    history = manifest.get("backtest_history", {})
+    st.caption(
+        f"Cửa sổ từ {history.get('cutoff_date', '—')} · "
+        f"{history.get('lookback_days', '—')} ngày lịch · chỉ Core MVP9 và Flow V2"
+    )
+    if not orders:
+        st.info("Snapshot chưa có lịch sử lệnh backtest.")
+        return
+
+    frame = pd.DataFrame(orders)
+    frame["event_date"] = pd.to_datetime(frame["event_date"])
+    pnl_pct = pd.to_numeric(frame["pnl_pct"], errors="coerce")
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Sự kiện lệnh", len(frame))
+    m2.metric("Lệnh mua", int(frame["side"].eq("BUY").sum()))
+    m3.metric("Lệnh bán", int(frame["side"].eq("SELL").sum()))
+    closed = pnl_pct.dropna()
+    winners = int(closed.gt(0).sum())
+    m4.metric("Lệnh bán có lãi", f"{winners}/{len(closed)}")
+
+    f1, f2 = st.columns(2)
+    sleeve_options = ["Tất cả", "Core MVP9", "Flow V2"]
+    selected_sleeve = f1.selectbox("Nguồn MVP", sleeve_options, key="history_sleeve")
+    selected_side = f2.selectbox("Loại lệnh", ["Tất cả", "BUY", "SELL"], key="history_side")
+    if selected_sleeve == "Core MVP9":
+        frame = frame[frame["sleeve_id"].eq("core_mvp9_rank2")]
+    elif selected_sleeve == "Flow V2":
+        frame = frame[frame["sleeve_id"].eq("flow_v2")]
+    if selected_side != "Tất cả":
+        frame = frame[frame["side"].eq(selected_side)]
+
+    display = frame.copy()
+    display["Ngày"] = display["event_date"].dt.strftime("%d/%m/%Y")
+    display["MVP"] = display["sleeve_id"].map(
+        {"core_mvp9_rank2": "Core MVP9", "flow_v2": "Flow V2"}
+    )
+    display["Giá"] = display["price"].map(_vnd)
+    display["Giá trị"] = display["gross_value"].map(_vnd)
+    display["PnL %"] = display["pnl_pct"].map(
+        lambda value: f"{value:+.2f}%" if pd.notna(value) else "—"
+    )
+    st.dataframe(
+        display[["Ngày", "MVP", "symbol", "side", "Giá", "shares", "PnL %", "reason"]]
+        .rename(columns={"symbol": "Mã", "side": "Lệnh", "shares": "Khối lượng", "reason": "Lý do"}),
+        hide_index=True,
+        width="stretch",
+    )
+
+    with st.expander("Nguồn và giới hạn backtest"):
+        for source in history.get("sources", []):
+            st.markdown(
+                f"**{source.get('sleeve_id')}** — {source.get('status')} — tới {source.get('through')}"
+            )
+            st.caption(source.get("caveat", ""))
+
+
 def _system_view(data: dict[str, Any]) -> None:
     manifest = data["manifest"]
     st.subheader("Snapshot đã được xác minh")
@@ -239,6 +313,7 @@ def _system_view(data: dict[str, Any]) -> None:
     b.metric("Trạng thái", manifest.get("status", "—"))
     b.caption("Manifest là commit marker")
     c.metric("Strategy contracts", len(manifest.get("strategy_contracts", [])))
+    st.caption(f"Product scope: {manifest.get('product_scope', '—')}")
     st.caption(f"Nguồn: {data['export_dir']}")
 
     rows = []
@@ -267,7 +342,7 @@ Vì vậy product hoặc đọc batch cũ hoàn chỉnh, hoặc batch mới hoà
 
 
 def _vnd(value: float | None) -> str:
-    if value is None:
+    if value is None or pd.isna(value):
         return "—"
     return f"{float(value):,.0f} ₫".replace(",", ".")
 

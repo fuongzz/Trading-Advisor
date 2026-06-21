@@ -31,6 +31,7 @@ def _write_export(root: Path) -> Path:
             "rationale": ["fixture"], "metadata": {},
         }],
         "current_prices.json": {"VCB": 60000},
+        "backtest_orders.json": [],
     }
     files = {}
     for name, payload in payloads.items():
@@ -42,7 +43,8 @@ def _write_export(root: Path) -> Path:
             "row_count": 1,
         }
     manifest = {
-        "contract_version": "1.0.0", "status": "COMPLETE", "run_id": run_id,
+        "contract_version": "1.2.0", "product_scope": "live_mvp_only",
+        "status": "COMPLETE", "run_id": run_id,
         "market_date": "2026-06-19", "universe": "VN100", "signal_count": 1,
         "files": files,
     }
@@ -55,6 +57,7 @@ def test_load_latest_export_and_run_graph(tmp_path: Path) -> None:
     _write_export(tmp_path)
     batch = load_product_export(tmp_path)
     assert batch.market_date == date(2026, 6, 19).isoformat()
+    assert batch.backtest_orders == ()
     result = build_recommendation_graph().invoke({
         "market": batch.market,
         "signals": list(batch.signals),
@@ -74,4 +77,14 @@ def test_rejects_tampered_file(tmp_path: Path) -> None:
 def test_rejects_unsafe_latest_pointer(tmp_path: Path) -> None:
     (tmp_path / "LATEST").write_text("../other", encoding="utf-8")
     with pytest.raises(ProductExportValidationError, match="Unsafe"):
+        load_product_export(tmp_path)
+
+
+def test_rejects_research_enriched_feed(tmp_path: Path) -> None:
+    batch_dir = _write_export(tmp_path)
+    manifest_path = batch_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["product_scope"] = "research_enriched"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ProductExportValidationError, match="product_scope"):
         load_product_export(tmp_path)

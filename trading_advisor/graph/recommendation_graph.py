@@ -22,8 +22,6 @@ def validate_input(state: RecommendationState) -> dict[str, Any]:
     errors: list[str] = []
     if not market.data_fresh:
         errors.append("DATA_STALE")
-    if not state.get("signals"):
-        errors.append("NO_SIGNALS")
     if not state.get("current_prices"):
         errors.append("NO_PRICES")
     return {"rejected": errors, "status": "rejected" if errors else "validated"}
