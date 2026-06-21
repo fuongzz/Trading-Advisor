@@ -1,0 +1,1 @@
+"""Local product demo UI."""

@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trading-advisor"
+version = "0.1.0"
+description = "Auditable VN100 stock recommendation and position-review MVP"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "langgraph>=0.2.0",
+  "numpy>=1.26.0",
+  "pandas>=2.0.0",
+  "pandas-ta-openbb>=0.4.0",
+  "pyarrow>=15.0.0",
+  "pydantic>=2.8.0",
+  "streamlit>=1.39.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+  "pytest-cov>=5.0.0",
+  "ruff>=0.6.0",
+]
+vnstock = ["vnstock_data>=3.0.0"]
+
+[project.scripts]
+trading-advisor = "trading_advisor.cli:main"
+trading-advisor-ui = "trading_advisor.ui.app:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["trading_advisor*"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
